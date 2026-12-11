@@ -87,6 +87,7 @@ td.n{font-weight:800}
 .home{display:block;width:100%;text-align:left;border-radius:18px;padding:14px 18px;min-height:72px}
 .home b{display:block;font-size:18px}
 .home span{font-size:14px;opacity:.8}
+.tile.wide{grid-column:1/-1}
 .empty{text-align:center;padding:26px 10px;color:var(--mute)}
 @media (prefers-reduced-motion:no-preference){button{transition:background .12s}}
 </style>
@@ -175,10 +176,10 @@ function board(c){
 function vBoard(c){
   if(!c.players.length)return'<div class="empty">No players yet.</div>';
   const B=board(c),st=c.format==='stableford';
-  const rows=B.map((r,i)=>{const s=r.s;return`<tr class="${i===0&&s.thru?'lead':''}"><td>${i+1}. ${esc(r.p.name)}</td><td>${s.thru}</td><td>${s.gross}</td><td>${s.thru-s.pu?fmtP(s.net-s.par):'–'}</td><td class="n">${s.pts}</td></tr>`}).join('');
+  const rows=B.map((r,i)=>{const s=r.s;return`<tr class="${i===0&&s.thru?'lead':''}"><td>${i+1}. ${esc(r.p.name)}</td><td>${s.thru}</td><td>${s.gross}</td>${st?'':`<td>${s.thru-s.pu?fmtP(s.net-s.par):'–'}</td>`}<td class="n">${s.pts}</td></tr>`}).join('');
   return`<div class="top"><h1>Leaderboard</h1><span class="mute">${st?'Stableford':'Stroke (net)'}</span></div>
-  <div class="card scroll"><table><tr><th>Player</th><th>Thru</th><th>Gross</th><th>Net</th><th>Pts</th></tr>${rows}</table></div>
-  <p class="mute">Ranked by ${st?'Stableford points':'net score to par'}. Picked-up holes score 0 points and are left out of gross and net.</p>
+  <div class="card scroll"><table><tr><th>Player</th><th>Thru</th><th>Gross</th>${st?'':'<th>Net</th>'}<th>Pts</th></tr>${rows}</table></div>
+  <p class="mute">Ranked by ${st?'Stableford points':'net score to par'}. Picked-up holes score 0 points and are left out of the gross total.</p>
   <p><button class="pri" data-act="emailpdf" data-id="${c.id}" style="width:100%">Email results as PDF</button></p>
   <p><button data-act="email" data-id="${c.id}" style="width:100%">Email text summary</button></p>
   <div class="row"><button data-act="copy">Copy results</button><button class="pri" data-act="finish">${c.done?'Update saved result':'Finish round'}</button></div><div class="mute" style="margin-top:6px">${esc(toast)}</div>`;
@@ -252,7 +253,7 @@ document.addEventListener('click',e=>{
     const u='mailto:?subject='+encodeURIComponent(x.name+' · Round '+(x.rn||1)+' results')+'&body='+encodeURIComponent(resText(x));
     toast='Opening your email app. If nothing opens, use Copy results and paste it into an email.';render();
     try{window.location.href=u}catch(e){}}
-  else if(a==='copy'){const t=`${c.name} · ${crs(c).name}\n`+board(c).map((r,i)=>`${i+1}. ${r.p.name}: ${r.s.pts} pts, gross ${r.s.gross}, net ${fmtP(r.s.net-r.s.par)} (thru ${r.s.thru})`).join('\n');
+  else if(a==='copy'){const t=`${c.name} · ${crs(c).name}\n`+board(c).map((r,i)=>`${i+1}. ${r.p.name}: ${r.s.pts} pts, gross ${r.s.gross}${c.format==='stableford'?'':', net '+fmtP(r.s.net-r.s.par)} (thru ${r.s.thru})`).join('\n');
     try{navigator.clipboard.writeText(t).then(()=>{toast='Copied.';render()},()=>{toast='Copy blocked by the browser.';render()})}catch(x){toast='Copy blocked by the browser.';render()}}
   else if(a==='use'){S.active=b.dataset.id;save();view='score';render()}
   else if(a==='delcomp'||a==='delcourse'){const id=b.dataset.id;
@@ -320,7 +321,7 @@ function vHome(c){
   ${b('stats','Stats','Eagles, birdies, pars and more')}
   ${b('history','History',fin+' finished round'+(fin===1?'':'s'))}</div>`;
 }
-function tallyOf(x,p){const o={e:0,b:0,p:0,g:0,d:0,t:0},s=x.scores[p.id]||[];holes(x).forEach(h=>{const v=s[h.k];if(typeof v==='number'){const d=v-h.par;if(d<=-2)o.e++;else if(d===-1)o.b++;else if(d===0)o.p++;else if(d===1)o.g++;else if(d===2)o.d++;else o.t++}});return o}
+function tallyOf(x,p){const o={e:0,b:0,p:0,g:0,d:0,t:0,pu:0},s=x.scores[p.id]||[];holes(x).forEach(h=>{const v=s[h.k];if(v==='P')o.pu++;else if(typeof v==='number'){const d=v-h.par;if(d<=-2)o.e++;else if(d===-1)o.b++;else if(d===0)o.p++;else if(d===1)o.g++;else if(d===2)o.d++;else o.t++}});return o}
 function buildPdf(x){
   const {jsPDF}=window.jspdf,doc=new jsPDF({unit:'mm',format:'a4'}),cs=crs(x),H=holes(x),B=board(x),st=x.format==='stableford';
   const opt={theme:'grid',styles:{fontSize:9,cellPadding:1.8,halign:'center'},headStyles:{fillColor:[35,47,75],textColor:255},columnStyles:{0:{halign:'left'}}};
@@ -328,9 +329,9 @@ function buildPdf(x){
   doc.setFontSize(18);doc.text(x.name+' - Round '+(x.rn||1),14,16);
   doc.setFontSize(10);doc.text(cs.name+' ('+cs.state+') | '+(x.date||'')+' | '+(st?'Stableford':'Stroke (net)'),14,23);
   let y=sec('Results',32);
-  doc.autoTable({...opt,startY:y+3,head:[['Player','Hcp','Thru','Gross','Net','Pts']],body:B.map((r,i)=>[(i+1)+'. '+r.p.name,r.p.hcp||0,r.s.thru,r.s.gross,r.s.thru-r.s.pu?fmtP(r.s.net-r.s.par):'-',r.s.pts])});
+  doc.autoTable({...opt,startY:y+3,head:[['Player','Hcp','Thru','Gross',...(st?[]:['Net']),'Pts']],body:B.map((r,i)=>[(i+1)+'. '+r.p.name,r.p.hcp||0,r.s.thru,r.s.gross,...(st?[]:[r.s.thru-r.s.pu?fmtP(r.s.net-r.s.par):'-']),r.s.pts])});
   y=sec('Stats',doc.lastAutoTable.finalY+9);
-  doc.autoTable({...opt,startY:y+3,head:[['Player','Eagles','Birdies','Pars','Bogeys','Doubles','Triple+']],body:x.players.map(p=>{const o=tallyOf(x,p);return[p.name,o.e,o.b,o.p,o.g,o.d,o.t]})});
+  doc.autoTable({...opt,startY:y+3,head:[['Player','Eagles','Birdies','Pars','Bogeys','Doubles','Triple+','Pick-ups']],body:x.players.map(p=>{const o=tallyOf(x,p);return[p.name,o.e,o.b,o.p,o.g,o.d,o.t,o.pu]})});
   y=sec('Scorecard (score, with Stableford points in brackets)',doc.lastAutoTable.finalY+9);
   const cell=(p,h)=>{const v=(x.scores[p.id]||[])[h.k];return v===undefined?'':v==='P'?'P (0)':v+' ('+Math.max(0,2+h.par+strokesOn(p,h,H.length)-v)+')'};
   doc.autoTable({...opt,startY:y+3,styles:{...opt.styles,fontSize:8,cellPadding:1.4},head:[['Hole','Par','SI',...x.players.map(p=>p.name)]],body:[...H.map(h=>[h.no,h.par,h.si,...x.players.map(p=>cell(p,h))]),['Gross',H.reduce((a,h)=>a+h.par,0),'',...x.players.map(p=>stats(x,p).gross)],['Points','','',...x.players.map(p=>stats(x,p).pts)]]});
@@ -365,7 +366,7 @@ function doRestore(f){
 function resText(x){
   const st=x.format==='stableford',cs=crs(x),B=cs?board(x):[];
   let t=`${x.name} · Round ${x.rn||1}\n${cs?cs.name:''} · ${x.date||''} · ${st?'Stableford':'Stroke (net)'}\n\n`;
-  t+=B.map((r,i)=>`${i+1}. ${r.p.name} (hcp ${r.p.hcp||0}): ${r.s.pts} pts, gross ${r.s.gross}, net ${r.s.thru-r.s.pu?fmtP(r.s.net-r.s.par):'-'} (thru ${r.s.thru})`).join('\n');
+  t+=B.map((r,i)=>`${i+1}. ${r.p.name} (hcp ${r.p.hcp||0}): ${r.s.pts} pts, gross ${r.s.gross}${st?'':', net '+(r.s.thru-r.s.pu?fmtP(r.s.net-r.s.par):'-')} (thru ${r.s.thru})`).join('\n');
   const nt=cs?holes(x).filter(h=>(x.notes||{})[h.no]).map(h=>`Hole ${h.no}: ${x.notes[h.no]}`):[];
   if(nt.length)t+='\n\nNotes\n'+nt.join('\n');
   return t;
@@ -381,11 +382,11 @@ function standings(L){
 }
 function vDetail(x){
   const st=x.format==='stableford',cs=crs(x),B=cs?board(x):[];
-  const rows=B.map((r,i)=>`<tr class="${i===0&&r.s.thru?'lead':''}"><td>${i+1}. ${esc(r.p.name)}</td><td>${r.p.hcp||0}</td><td>${r.s.gross}</td><td>${r.s.thru-r.s.pu?fmtP(r.s.net-r.s.par):'–'}</td><td class="n">${r.s.pts}</td></tr>`).join('');
+  const rows=B.map((r,i)=>`<tr class="${i===0&&r.s.thru?'lead':''}"><td>${i+1}. ${esc(r.p.name)}</td><td>${r.p.hcp||0}</td><td>${r.s.gross}</td>${st?'':`<td>${r.s.thru-r.s.pu?fmtP(r.s.net-r.s.par):'–'}</td>`}<td class="n">${r.s.pts}</td></tr>`).join('');
   return`<p><button class="sm" data-act="hback">← Back to history</button></p>
   <div class="top"><h1>${esc(x.name)} · Round ${x.rn||1}</h1><span class="mute">${esc(x.date||'')}</span></div>
   <p class="mute">${esc(cs?cs.name:'Course removed')} · ${st?'Stableford':'Stroke (net)'} · ${x.players.length} players</p>
-  <div class="card scroll"><table><tr><th>Player</th><th>Hcp</th><th>Gross</th><th>Net</th><th>Pts</th></tr>${rows}</table></div>
+  <div class="card scroll"><table><tr><th>Player</th><th>Hcp</th><th>Gross</th>${st?'':'<th>Net</th>'}<th>Pts</th></tr>${rows}</table></div>
   <p><button class="pri" data-act="emailpdf" data-id="${x.id}" style="width:100%">Email results as PDF</button></p><p><button data-act="email" data-id="${x.id}" style="width:100%">Email text summary</button></p><div class="mute">${esc(toast)}</div>
   <div class="row"><button data-act="hopen" data-id="${x.id}">Reopen round</button><button class="del" data-act="delcomp" data-id="${x.id}">${pend===x.id?'Tap to confirm':'Delete'}</button></div>
   ${cs?vStats(x,true)+vCard(x):''}`;
@@ -420,7 +421,7 @@ function vStats(c,fixed){
     H.forEach(h=>{const v=s[h.k];if(v==='P')o.pu++;else if(typeof v==='number'){o.n++;const d=v-h.par;if(d<=-2)o.e++;else if(d===-1)o.b++;else if(d===0)o.p++;else if(d===1)o.g++;else if(d===2)o.d++;else o.t++}})})});
   let L=Object.values(T);if(all)L=L.filter(o=>o.n+o.pu>0).sort((a,b)=>b.n-a.n);
   const tg=fixed?'':`<div class="row" style="margin-bottom:10px"><button class="${!all?'pri':''}" data-act="sscope" data-v="round">This round</button><button class="${all?'pri':''}" data-act="sscope" data-v="all">All rounds</button></div>`;
-  const cards=L.map(o=>`<div class="card"><div class="row"><b>${esc(o.name)}</b><span class="mute" style="text-align:right">${o.n} hole${o.n===1?'':'s'} scored${o.pu?` · ${o.pu} pick-up${o.pu===1?'':'s'}`:''}</span></div><div class="tiles" style="margin-top:8px">${[['Eagles',o.e,'eagle'],['Birdies',o.b,'birdie'],['Pars',o.p,''],['Bogeys',o.g,'bogey'],['Double bogeys',o.d,'bogey'],['Triple bogey +',o.t,'bogey']].map(t=>`<div class="tile ${t[2]}"><b>${t[1]}</b><span>${t[0]}</span></div>`).join('')}</div></div>`).join('');
+  const cards=L.map(o=>`<div class="card"><div class="row"><b>${esc(o.name)}</b><span class="mute" style="text-align:right">${o.n} hole${o.n===1?'':'s'} scored${o.pu?` · ${o.pu} pick-up${o.pu===1?'':'s'}`:''}</span></div><div class="tiles" style="margin-top:8px">${[['Eagles',o.e,'eagle'],['Birdies',o.b,'birdie'],['Pars',o.p,''],['Bogeys',o.g,'bogey'],['Double bogeys',o.d,'bogey'],['Triple bogey +',o.t,'bogey'],['Pick-ups',o.pu,'wide']].map(t=>`<div class="tile ${t[2]}"><b>${t[1]}</b><span>${t[0]}</span></div>`).join('')}</div></div>`).join('');
   return`<div class="top"><h1>Stats</h1><span class="mute">${all?'All rounds':esc(c?c.name:'')}</span></div>${tg}${cards||'<div class="empty">No scores yet.</div>'}<p class="mute">Eagles include anything two or more under par. Picked-up holes aren’t counted. All rounds matches players by name.</p>`;
 }
 function brand(){return`<div class="brand">${S.logo?`<img class="logo" src="${S.logo}" alt="Logo">`:''}<span>No Gimmies (Until the 19th)</span>${view!=='home'?'<button class="sm" data-act="tab" data-v="home" style="margin-left:auto;background:transparent;color:#fff;border-color:#fff">Home</button>':''}</div>`}
