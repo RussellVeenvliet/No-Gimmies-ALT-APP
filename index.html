@@ -171,7 +171,7 @@ function vScore(c){
 }
 
 function board(c){
-  return c.players.map(p=>({p,s:stats(c,p)})).sort((a,b)=>c.format==='stableford'?(b.s.pts-a.s.pts)||(a.s.thru-b.s.thru):((a.s.net-a.s.par)-(b.s.net-b.s.par)))
+  return c.players.map(p=>({p,s:stats(c,p)})).sort((a,b)=>c.format==='stableford'?(b.s.pts-a.s.pts)||cb(c,a.p,b.p):((a.s.net-a.s.par)-(b.s.net-b.s.par)))
 }
 function vBoard(c){
   if(!c.players.length)return'<div class="empty">No players yet.</div>';
@@ -179,7 +179,7 @@ function vBoard(c){
   const rows=B.map((r,i)=>{const s=r.s;return`<tr class="${i===0&&s.thru?'lead':''}"><td>${i+1}. ${esc(r.p.name)}</td><td>${s.thru}</td><td>${s.gross}</td>${st?'':`<td>${s.thru-s.pu?fmtP(s.net-s.par):'–'}</td>`}<td class="n">${s.pts}</td></tr>`}).join('');
   return`<div class="top"><h1>Leaderboard</h1><span class="mute">${st?'Stableford':'Stroke (net)'}</span></div>
   <div class="card scroll"><table><tr><th>Player</th><th>Thru</th><th>Gross</th>${st?'':'<th>Net</th>'}<th>Pts</th></tr>${rows}</table></div>
-  <p class="mute">Ranked by ${st?'Stableford points':'net score to par'}. Picked-up holes score 0 points and are left out of the gross total.</p>
+  <p class="mute">Ranked by ${st?'Stableford points (ties are split by countback: most points on the last hole played, then the hole before, and so on)':'net score to par'}. Picked-up holes score 0 points and are left out of the gross total.</p>
   <p><button class="pri" data-act="emailpdf" data-id="${c.id}" style="width:100%">Email results as PDF</button></p>
   <p><button data-act="email" data-id="${c.id}" style="width:100%">Email text summary</button></p>
   <div class="row"><button data-act="copy">Copy results</button><button class="pri" data-act="finish">${c.done?'Update saved result':'Finish round'}</button></div><div class="mute" style="margin-top:6px">${esc(toast)}</div>`;
@@ -321,7 +321,7 @@ function vHome(c){
   ${b('stats','Stats','Eagles, birdies, pars and more')}
   ${b('history','History',fin+' finished round'+(fin===1?'':'s'))}</div>`;
 }
-function tallyOf(x,p){const o={e:0,b:0,p:0,g:0,d:0,t:0,pu:0},s=x.scores[p.id]||[];holes(x).forEach(h=>{const v=s[h.k];if(v==='P')o.pu++;else if(typeof v==='number'){const d=v-h.par;if(d<=-2)o.e++;else if(d===-1)o.b++;else if(d===0)o.p++;else if(d===1)o.g++;else if(d===2)o.d++;else o.t++}});return o}
+function tallyOf(x,p){const o={e:0,b:0,p:0,g:0,d:0,t:0,pu:0},s=x.scores[p.id]||[];const H=holes(x);H.forEach(h=>{const v=s[h.k];if(v==='P')o.pu++;else if(typeof v==='number'){if(Math.max(0,2+h.par+strokesOn(p,h,H.length)-v)===0){o.pu++;return}const d=v-h.par;if(d<=-2)o.e++;else if(d===-1)o.b++;else if(d===0)o.p++;else if(d===1)o.g++;else if(d===2)o.d++;else o.t++}});return o}
 function buildPdf(x){
   const {jsPDF}=window.jspdf,doc=new jsPDF({unit:'mm',format:'a4'}),cs=crs(x),H=holes(x),B=board(x),st=x.format==='stableford';
   const opt={theme:'grid',styles:{fontSize:9,cellPadding:1.8,halign:'center'},headStyles:{fillColor:[35,47,75],textColor:255},columnStyles:{0:{halign:'left'}}};
@@ -414,11 +414,20 @@ function vHist(){
   const recs=rr?`<h2>Player records</h2><div class="card scroll"><table><tr><th>Player</th><th>Rounds</th><th>Wins</th><th>Best pts</th><th>Avg pts</th></tr>${rr}</table></div><p class="mute">Counts finished rounds only. Best and average points use full 18-hole Stableford rounds. Players are matched by name.</p>`:'';
   const stand=standings(L);return`<div class="top"><h1>Round history</h1><span class="mute">${L.length} round${L.length===1?'':'s'}</span></div>${stand}<h2>Rounds</h2>${cards}${recs}`;
 }
+function hp(c,p,h,n){const v=(c.scores[p.id]||[])[h.k];return typeof v==='number'?Math.max(0,2+h.par+strokesOn(p,h,n)-v):0}
+function cb(c,pa,pb){
+  const H=holes(c),n=H.length;let L=-1;
+  H.forEach(h=>{if(c.players.some(p=>(c.scores[p.id]||[])[h.k]!==undefined))L=h.k});
+  if(L<0)return 0;
+  const A=H.slice(0,L+1).map(h=>hp(c,pa,h,n)),B=H.slice(0,L+1).map(h=>hp(c,pb,h,n));
+  for(let i=A.length-1;i>=0;i--){if(B[i]!==A[i])return B[i]-A[i]}
+  return 0;
+}
 function vStats(c,fixed){
   const all=!fixed&&sscope==='all',src=all?S.comps:(c?[c]:[]),T={};
   src.forEach(x=>{if(!crs(x))return;const H=holes(x);x.players.forEach(p=>{
     const k=p.name.trim().toLowerCase(),o=T[k]=T[k]||{name:p.name,e:0,b:0,p:0,g:0,d:0,t:0,pu:0,n:0},s=x.scores[p.id]||[];
-    H.forEach(h=>{const v=s[h.k];if(v==='P')o.pu++;else if(typeof v==='number'){o.n++;const d=v-h.par;if(d<=-2)o.e++;else if(d===-1)o.b++;else if(d===0)o.p++;else if(d===1)o.g++;else if(d===2)o.d++;else o.t++}})})});
+    H.forEach(h=>{const v=s[h.k];if(v==='P')o.pu++;else if(typeof v==='number'){o.n++;if(Math.max(0,2+h.par+strokesOn(p,h,H.length)-v)===0){o.pu++;return}const d=v-h.par;if(d<=-2)o.e++;else if(d===-1)o.b++;else if(d===0)o.p++;else if(d===1)o.g++;else if(d===2)o.d++;else o.t++}})})});
   let L=Object.values(T);if(all)L=L.filter(o=>o.n+o.pu>0).sort((a,b)=>b.n-a.n);
   const tg=fixed?'':`<div class="row" style="margin-bottom:10px"><button class="${!all?'pri':''}" data-act="sscope" data-v="round">This round</button><button class="${all?'pri':''}" data-act="sscope" data-v="all">All rounds</button></div>`;
   const cards=L.map(o=>`<div class="card"><div class="row"><b>${esc(o.name)}</b><span class="mute" style="text-align:right">${o.n} hole${o.n===1?'':'s'} scored${o.pu?` · ${o.pu} pick-up${o.pu===1?'':'s'}`:''}</span></div><div class="tiles" style="margin-top:8px">${[['Eagles',o.e,'eagle'],['Birdies',o.b,'birdie'],['Pars',o.p,''],['Bogeys',o.g,'bogey'],['Double bogeys',o.d,'bogey'],['Triple bogey +',o.t,'bogey'],['Pick-ups',o.pu,'wide']].map(t=>`<div class="tile ${t[2]}"><b>${t[1]}</b><span>${t[0]}</span></div>`).join('')}</div></div>`).join('');
